@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Reforma tributária — BrasilStack">
+ <title>Reforma tributária — BrasilStack</title>
+ <rect width="1280" height="320" rx="18" fill="#071C4D"/>
+ <path d="M0 0H1280V8H0Z" fill="#009739"/><path d="M0 8H400V13H0Z" fill="#FFDF00"/>
+ <g fill="none" stroke="#29446E" stroke-width="1" opacity=".55"><path d="M850 0V320M910 0V320M970 0V320M1030 0V320M1090 0V320M1150 0V320M1210 0V320M1270 0V320"/><path d="M850 40H1280M850 100H1280M850 160H1280M850 220H1280M850 280H1280"/></g>
+ <g transform="translate(1000 48) scale(2.75)"><rect width="80" height="80" rx="17" fill="#002776"/><path d="M12 29 L40 13 L68 29 L40 45 Z" fill="#FFDF00"/><path d="M12 39 L40 55 L68 39 L68 48 L40 64 L12 48 Z" fill="#009739"/><path d="M12 51 L40 67 L68 51 L68 57 L40 73 L12 57 Z" fill="#FFFFFF"/><circle cx="40" cy="29" r="9" fill="#002776"/></g>
+ <g font-family="DejaVu Sans, Arial, sans-serif">
+ <text x="54" y="68" font-size="17" font-weight="700" letter-spacing="3" fill="#D3E2F5">BRASILSTACK  /  INFRAESTRUTURA ABERTA</text>
+ <text x="50" y="162" font-size="66" font-weight="700" fill="#FFFFFF">Reforma tributária</text>
+ <text x="54" y="210" font-size="25" fill="#D3E2F5">IBS, CBS, IS e transição tributária</text>
+ <rect x="54" y="256" width="40" height="6" rx="3" fill="#009739"/><rect x="102" y="256" width="40" height="6" rx="3" fill="#FFDF00"/><rect x="150" y="256" width="40" height="6" rx="3" fill="#7398D7"/><rect x="198" y="256" width="40" height="6" rx="3" fill="#FFFFFF"/>
+ </g></svg>
