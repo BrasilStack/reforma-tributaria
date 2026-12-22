@@ -1,0 +1,25 @@
+services:
+  calculadora:
+    # Calculadora oficial da Receita Federal. Sem portas publicadas:
+    # ela não tem autenticação, então só o gateway a acessa.
+    build:
+      context: vendor/calculadora-rtc-regime-regular
+      dockerfile: ../../deploy/calculadora-oficial/Containerfile
+    image: localhost/calculadora-rtc:local
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      dockerfile: deploy/gateway/Containerfile
+    image: localhost/brasilstack-reforma-tributaria-gateway:local
+    restart: unless-stopped
+    depends_on: [calculadora]
+    ports: ["8000:8000"]
+    volumes: ["dados-motor:/dados"]
+    # Para usar alíquotas próprias, monte um arquivo e aponte:
+    # environment:
+    #   BRASILSTACK_ARQUIVO_ALIQUOTAS: /config/aliquotas.json
+
+volumes:
+  dados-motor: {}

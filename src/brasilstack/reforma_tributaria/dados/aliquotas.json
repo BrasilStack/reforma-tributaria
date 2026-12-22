@@ -1,0 +1,15 @@
+{
+  "aviso": "A calculadora oficial só tem alíquotas de referência para 2026. A partir de 2027 o gateway preenche 'aliquotasNominais' com esta tabela quando o item não as traz. Os valores marcados como estimativa NÃO são oficiais: substitua-os pelas alíquotas fixadas pelo Senado, estados e municípios.",
+  "anos": {
+    "2027": {"cbs": "8.8", "ibsEstadual": "0.05", "ibsMunicipal": "0.05", "estimativa": true, "nota": "IBS 0,1% (0,05% UF + 0,05% município) fixado pela LC 214/2025; CBS estimada."},
+    "2028": {"cbs": "8.8", "ibsEstadual": "0.05", "ibsMunicipal": "0.05", "estimativa": true, "nota": "Igual a 2027."},
+    "2029": {"cbs": "8.8", "ibsEstadual": "1.42", "ibsMunicipal": "0.35", "estimativa": true, "nota": "IBS a 10% da alíquota cheia estimada (17,7%)."},
+    "2030": {"cbs": "8.8", "ibsEstadual": "2.84", "ibsMunicipal": "0.70", "estimativa": true, "nota": "IBS a 20%."},
+    "2031": {"cbs": "8.8", "ibsEstadual": "4.26", "ibsMunicipal": "1.05", "estimativa": true, "nota": "IBS a 30%."},
+    "2032": {"cbs": "8.8", "ibsEstadual": "5.68", "ibsMunicipal": "1.40", "estimativa": true, "nota": "IBS a 40%."},
+    "2033": {"cbs": "8.8", "ibsEstadual": "14.2", "ibsMunicipal": "3.5", "estimativa": true, "nota": "IBS pleno estimado; repartição UF/município ilustrativa."}
+  },
+  "ibsEstadual_por_uf": {},
+  "ibsMunicipal_por_municipio": {},
+  "seletivo_por_ncm": {}
+}

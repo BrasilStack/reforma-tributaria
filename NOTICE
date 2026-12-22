@@ -1,0 +1,11 @@
+brasil-reforma-tributaria
+Copyright 2026 colaboradores da BrasilStack
+
+Licenciado sob a Apache License, Version 2.0 (veja LICENSE).
+
+A imagem de container gerada a partir de deploy/calculadora-oficial inclui a
+calculadora tributária oficial publicada pela Receita Federal do Brasil
+(https://github.com/ReceitaFederal/calculadora-rtc-regime-regular),
+distribuída sob a licença MIT. Esse código não faz parte deste repositório:
+scripts/baixar-calculadora.sh o obtém no commit fixado em
+deploy/calculadora-oficial/VERSAO.

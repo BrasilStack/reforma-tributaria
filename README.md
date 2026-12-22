@@ -1,0 +1,105 @@
+# brasil-reforma-tributaria
+
+Parte da [BrasilStack](https://github.com/BrasilStack): infraestrutura aberta para fazer negócios no Brasil.
+
+API e SDK para empresas calcularem CBS, IBS e Imposto Seletivo (LC 214/2025),
+construídos sobre a [calculadora oficial da Receita Federal](https://github.com/ReceitaFederal/calculadora-rtc-regime-regular).
+
+```
+ERP / sistema da empresa ──► Gateway (FastAPI, este projeto) ──► Calculadora oficial (Java, rede interna)
+                              • chave de API por empresa           • regras e tabelas oficiais
+                              • alíquotas de 2027 em diante         (CST, cClassTrib, NCM, NBS)
+                              • histórico/auditoria                • memória de cálculo
+```
+
+O que o gateway acrescenta à calculadora oficial:
+
+| | Calculadora oficial | Gateway |
+|---|---|---|
+| Autenticação | nenhuma | chave de API por empresa (hash SHA-256 em disco) |
+| Alíquotas a partir de 2027 | precisam vir na requisição | preenchidas pela tabela do gateway quando faltam, com aviso |
+| Histórico | não guarda | cada cálculo fica registrado, isolado por empresa |
+| Cliente | REST | REST + SDK Python |
+
+## Subir o ambiente
+
+```bash
+scripts/baixar-calculadora.sh          # calculadora oficial no commit fixado
+podman compose up -d --build           # ou docker compose
+podman compose exec -T gateway brasilstack-chaves nova "Empresa Exemplo Ltda"
+```
+
+A chave aparece uma única vez. A documentação interativa fica em `http://localhost:8000/docs`.
+
+## Uso
+
+O corpo segue o formato `OperacaoInput` da calculadora oficial. `id` e `versao` são opcionais.
+
+```bash
+curl -X POST http://localhost:8000/v1/calculos \
+  -H "X-API-Key: $CHAVE" -H 'Content-Type: application/json' \
+  -d '{
+    "dhFatoGerador": "2027-03-10T10:00:00-03:00",
+    "uf": "RS", "municipio": 4314902,
+    "itens": [{"numero": 1, "nbs": "122011200", "cst": "200", "cClassTrib": "200028", "baseCalculo": 1200.00}]
+  }'
+```
+
+Resposta: `id_calculo`, `aliquotas_estimadas`, `avisos` e `resultado` (resposta da calculadora oficial).
+Confira o `estadoItem` de cada item em `resultado.objetos`: `CALCULADO`, `CALCULO_SIMULADO`,
+`INCONSISTENCIA_ENTRADA`, `NAO_IMPLEMENTADO` ou `FALHA_TECNICA`. Um item com erro não derruba os demais.
+
+```python
+from brasilstack.reforma_tributaria import MotorTributario
+
+with MotorTributario(chave_api="mt_...", url="http://localhost:8000") as motor:
+    resultado = motor.calcular(operacao)
+    motor.dados_abertos("ncm", ncm="22030000", data="2027-01-01")
+```
+
+| Rota | Função |
+|---|---|
+| `POST /v1/calculos` | cálculo item a item |
+| `GET /v1/calculos`, `GET /v1/calculos/{id}` | histórico da empresa |
+| `POST /v1/base-calculo/nfe`, `/nfse` | base de cálculo unificada a partir dos campos da nota |
+| `GET /v1/dados-abertos/...` | tabelas oficiais (cClassTrib, CST, NCM, NBS, fundamentação, alíquotas) |
+| `GET /saude` | estado do gateway e versão da calculadora |
+
+## Alíquotas
+
+A calculadora oficial só tem alíquotas de referência para 2026. De 2027 em diante elas
+precisam ser informadas, e o gateway completa o que faltar a partir de
+`src/brasilstack.reforma_tributaria/dados/aliquotas.json` (ou do arquivo em `BRASILSTACK_ARQUIVO_ALIQUOTAS`).
+**Os valores de CBS e de IBS a partir de 2029 são estimativas**: a resposta traz
+`aliquotas_estimadas: true` sempre que forem usados. A tabela aceita alíquota própria por
+UF (`ibsEstadual_por_uf`), por município (`ibsMunicipal_por_municipio`, código IBGE) e de
+Imposto Seletivo por prefixo de NCM (`seletivo_por_ncm`).
+
+## Configuração
+
+| Variável | Padrão |
+|---|---|
+| `BRASILSTACK_CALCULADORA_URL` | `http://localhost:8080/api/calculadora` |
+| `BRASILSTACK_ARQUIVO_CHAVES` | `dados-locais/chaves.json` |
+| `BRASILSTACK_BANCO_AUDITORIA` | `dados-locais/auditoria.db` |
+| `BRASILSTACK_ARQUIVO_ALIQUOTAS` | tabela embutida |
+| `BRASILSTACK_TIMEOUT_SEGUNDOS` | `30` |
+
+## Desenvolvimento
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[api,dev]"
+.venv/bin/pytest
+```
+
+Os testes usam uma calculadora simulada. Para atualizar a calculadora oficial, troque o
+commit em `deploy/calculadora-oficial/VERSAO` e rode `scripts/baixar-calculadora.sh`.
+
+## Próximas etapas
+
+1. Importação de XML de NF-e/NFS-e e de planilhas, com recálculo e relatório de divergências.
+2. Apuração (débitos × créditos × saldo a recolher) e simulação de split payment.
+3. Comparativo da carga atual (PIS/Cofins/ICMS/ISS) com a nova, ano a ano até 2033.
+4. Simples Nacional (calculadora oficial `calculadora-rtc-simples-nacional`).
+5. Portal web.
+6. Cotas por empresa e testes de regressão contra a calculadora oficial.

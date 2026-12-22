@@ -1,0 +1,14 @@
+# Imagem do gateway (API das empresas). Contexto de build: raiz do projeto.
+FROM docker.io/library/python:3.13-slim
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install --no-cache-dir ".[api]" \
+ && useradd --system --uid 10001 motor \
+ && mkdir -p /dados && chown motor /dados
+USER motor
+ENV BRASILSTACK_CALCULADORA_URL=http://calculadora:8080/api/calculadora \
+    BRASILSTACK_ARQUIVO_CHAVES=/dados/chaves.json \
+    BRASILSTACK_BANCO_AUDITORIA=/dados/auditoria.db
+EXPOSE 8000
+CMD ["uvicorn", "brasilstack.reforma_tributaria.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
