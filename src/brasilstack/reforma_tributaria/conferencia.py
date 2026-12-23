@@ -8,7 +8,7 @@ A entrada é o contrato ``documento-extraido`` 1.x do repositório ``fiscal``
 * ``dado_insuficiente``: a nota não permite concluir ou o caso não é coberto;
 * ``falha_tecnica``: o cálculo não respondeu; repetir.
 
-Experimental. O recálculo parte da base informada, que não é conferida.
+Experimental. O recálculo do tributo parte da base informada; a base é conferida à parte.
 """
 
 from __future__ import annotations
@@ -26,12 +26,14 @@ import httpx
 
 from . import decimais
 from .aliquotas import regime_com_aliquota_propria
+from .base import DECIMAIS, ServicoBase
 from .sdk import ErroMotor, MotorTributario
 
-VERSAO_CONTRATO = "1.1"
+VERSAO_CONTRATO = "1.2"
 SITUACOES = ("conferido", "divergente", "dado_insuficiente", "falha_tecnica")
-AVISO = ("Relatório experimental, sem revisão contábil. Recalcula a partir da base e da classificação informadas, "
-         "que não são conferidas. Não atesta conformidade.")
+AVISO = ("Relatório experimental, sem revisão contábil. Confere a base só quando os valores da nota bastam e não confere "
+         "a classificação. Não atesta conformidade.")
+SITUACOES_BASE = ("conferida", "divergente", "nao_verificada")
 MAXIMO_DOCUMENTOS = 1000
 _FALHAS_SEGUIDAS = 3
 _PRAZO_PREVISAO = 90  # dias, Decreto 12.955/2026, art. 11, § 10
@@ -85,7 +87,7 @@ def _validar_nota(nota: dict[str, Any]) -> None:
         if type(item["posicao"]) is not int or not isinstance(item["nao_mapeados"], list):
             raise ValueError
         for nome, campo in item["campos"].items():
-            if nome == "base" or nome.startswith(("cbs_", "ibs_")):
+            if nome == "base" or nome in DECIMAIS or nome.startswith(("cbs_", "ibs_")):
                 if not re.fullmatch(r"\d{1,15}(\.\d{1,10})?", campo["valor"], re.ASCII):
                     raise ValueError
     if len({i["posicao"] for i in nota["itens"]}) != len(nota["itens"]):
@@ -118,11 +120,12 @@ def conferir(
     avisos: list[str] = []
     vistos: Counter[str] = Counter()
     falhas = 0
+    servico_base = ServicoBase(motor)
     for nota in notas:
         vistos[nota["sha256"]] += 1
         # Com o gateway fora do ar, não espera o tempo limite de cada nota restante.
         novas = _conferir_nota(nota, None if falhas >= _FALHAS_SEGUIDAS else motor, uf, int(municipio), tolerancia,
-                               versoes, avisos)
+                               versoes, avisos, servico_base)
         motivos = {linha["motivo"] for linha in novas}
         falhas = falhas + 1 if "GATEWAY_INDISPONIVEL" in motivos else falhas if not novas[0]["_enviada"] else 0
         for linha in novas:
@@ -132,6 +135,7 @@ def conferir(
             linhas.append(linha)
 
     contagem = Counter(linha["situacao"] for linha in linhas)
+    bases = Counter(linha["conferencia_base"]["situacao"] for linha in linhas if linha["conferencia_base"])
     diferencas = {}
     for campo in ("cbs_valor", "ibs_valor"):
         valores = [Decimal(c["diferenca"]) for linha in linhas if linha["situacao"] == "divergente"
@@ -149,13 +153,14 @@ def conferir(
             "documentos_repetidos": len(notas) - len(vistos),
             "linhas": len(linhas),
             "situacoes": {s: contagem[s] for s in SITUACOES},
+            "bases": {s: bases[s] for s in SITUACOES_BASE},
             "diferencas": diferencas,
         },
         "itens": linhas,
     }
 
 
-def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> list[dict[str, Any]]:
+def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos, servico_base) -> list[dict[str, Any]]:
     doc = {k: v["valor"] for k, v in (nota["documento"] or {"campos": {}})["campos"].items()}
     base = {"arquivo": nota.get("arquivo"), "sha256": nota["sha256"], "tipo": nota["validacao"].get("tipo"),
             "serie": doc.get("serie"), "numero": doc.get("numero"), "data": doc.get("data_emissao"),
@@ -167,7 +172,7 @@ def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> l
         return {**base, "posicao": item["posicao"] if item else None, "codigo": valor("ncm") or valor("nbs"),
                 "cst": valor("cst"), "classificacao": valor("classificacao"), "base": valor("base"),
                 "situacao": situacao, "motivo": motivo, "detalhe": detalhe, "comparacao": [], "fundamento": {},
-                "avisos": []}
+                "conferencia_base": None, "avisos": []}
 
     if not nota["itens"]:
         # Uma linha representa a nota inteira, para ela não sumir do total.
@@ -233,6 +238,9 @@ def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> l
             _avaliar(item, objetos.get(item["posicao"]), linha, tolerancia)
         except (KeyError, TypeError, InvalidOperation):
             linha.update(situacao="falha_tecnica", motivo="RESPOSTA_INESPERADA", detalhe=None, comparacao=[])
+            continue
+        if linha["comparacao"]:
+            _avaliar_base(item, linha, servico_base, tolerancia)
     return linhas
 
 
@@ -353,6 +361,26 @@ def _avaliar(item, objeto, linha, tolerancia) -> None:
     linha["situacao"] = "divergente" if any(c["divergente"] for c in linha["comparacao"]) else "conferido"
 
 
+def _avaliar_base(item, linha, servico_base, tolerancia) -> None:
+    ano = datetime.fromisoformat(linha["data_fato_gerador"]).year
+    try:
+        base = servico_base.conferir(item, linha["tipo"], ano, tolerancia)
+    except ErroMotor as exc:
+        if exc.status in (401, 403, 404):
+            raise ConfiguracaoInvalida(f"O gateway recusou o acesso (HTTP {exc.status}).") from exc
+        linha.update(situacao="falha_tecnica", motivo="GATEWAY_INDISPONIVEL", detalhe=f"base: HTTP {exc.status}", comparacao=[])
+        return
+    except (httpx.HTTPError, KeyError, TypeError, InvalidOperation) as exc:
+        linha.update(situacao="falha_tecnica", motivo="GATEWAY_INDISPONIVEL", detalhe=f"base: {type(exc).__name__}", comparacao=[])
+        return
+    linha["conferencia_base"] = {"situacao": base["situacao"], "motivo": base["motivo"]}
+    if base["esperada"] is not None:
+        divergente = base["situacao"] == "divergente"
+        linha["comparacao"].append(_campo(item["campos"], "base", base["esperada"], divergente, base["causas"]))
+        if divergente:
+            linha["situacao"] = "divergente"
+
+
 def _comparar(campos, grupo, tolerancia) -> list[dict[str, Any]]:
     informado = {k: Decimal(v["valor"]) for k, v in campos.items() if k == "base" or k.startswith(("cbs_", "ibs_"))}
     base = informado["base"]
@@ -444,15 +472,19 @@ def para_csv(relatorio: dict[str, Any]) -> str:
     saida = io.StringIO()
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow([*_COLUNAS, *(f"{c}_{p}" for c in _VALORES for p in ("informado", "recalculado", "diferenca")),
-                       "campos_divergentes", "causas_possiveis", "avisos", "fundamento_cbs", "versoes", "aviso"])
+                       "conferencia_base", "motivo_base", "base_esperada", "base_diferenca", "campos_divergentes", "causas_possiveis", "avisos", "fundamento_cbs", "versoes", "aviso"])
     versoes = " | ".join(" ".join(f"{k}={v}" for k, v in sorted(v.items())) for v in relatorio["versoes"])
     for item in relatorio["itens"]:
         por_campo = {c["campo"]: c for c in item["comparacao"]}
         numeros = [_virgula(por_campo.get(c, {}).get(p)) for c in _VALORES for p in ("informado", "recalculado", "diferenca")]
+        base = item["conferencia_base"] or {}
         divergentes = [c for c in item["comparacao"] if c["divergente"]]
         causas = dict.fromkeys(x for c in divergentes for x in c["causas_possiveis"])
         escritor.writerow([
+            # colunas na ordem do cabeçalho
             *(_virgula(item["base"]) if c == "base" else _texto(item[c]) for c in _COLUNAS), *numeros,
+            base.get("situacao", ""), base.get("motivo") or "", _virgula(por_campo.get("base", {}).get("recalculado")),
+            _virgula(por_campo.get("base", {}).get("diferenca")),
             ", ".join(c["campo"] for c in divergentes), ", ".join(causas), ", ".join(item["avisos"]),
             _texto(item["fundamento"].get("cbs")), _texto(versoes), relatorio["aviso"]])
     return saida.getvalue()

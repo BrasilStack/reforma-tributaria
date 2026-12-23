@@ -59,6 +59,9 @@ def main(argv: list[str] | None = None, cliente: httpx.Client | None = None) -> 
     print(f"{resumo['documentos']} notas, {resumo['linhas']} linhas")
     for situacao, quantidade in resumo["situacoes"].items():
         print(f"  {situacao}: {quantidade}")
+    print("Base de cálculo")
+    for situacao, quantidade in resumo["bases"].items():
+        print(f"  {situacao}: {quantidade}")
     print(AVISO)
     return 0 if resumo["situacoes"]["conferido"] == resumo["linhas"] else 1
 
