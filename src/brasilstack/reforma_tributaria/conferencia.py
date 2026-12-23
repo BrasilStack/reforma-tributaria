@@ -18,21 +18,23 @@ import io
 import re
 from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 import httpx
 
 from . import decimais
+from .aliquotas import regime_com_aliquota_propria
 from .sdk import ErroMotor, MotorTributario
 
-VERSAO_CONTRATO = "1.0"
+VERSAO_CONTRATO = "1.1"
 SITUACOES = ("conferido", "divergente", "dado_insuficiente", "falha_tecnica")
 AVISO = ("Relatório experimental, sem revisão contábil. Recalcula a partir da base e da classificação informadas, "
          "que não são conferidas. Não atesta conformidade.")
 MAXIMO_DOCUMENTOS = 1000
 _FALHAS_SEGUIDAS = 3
+_PRAZO_PREVISAO = 90  # dias, Decreto 12.955/2026, art. 11, § 10
 _CENTAVO = Decimal("0.01")
 _ESFERAS = {
     "cbs": ("gCBS", "pCBS", "vCBS", "cbs"),
@@ -156,7 +158,8 @@ def conferir(
 def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> list[dict[str, Any]]:
     doc = {k: v["valor"] for k, v in (nota["documento"] or {"campos": {}})["campos"].items()}
     base = {"arquivo": nota.get("arquivo"), "sha256": nota["sha256"], "tipo": nota["validacao"].get("tipo"),
-            "serie": doc.get("serie"), "numero": doc.get("numero"), "data": doc.get("data_emissao")}
+            "serie": doc.get("serie"), "numero": doc.get("numero"), "data": doc.get("data_emissao"),
+            "data_fato_gerador": None, "origem_data": None}
 
     def nova(item=None, situacao="dado_insuficiente", motivo=None, detalhe=None):
         campos = item["campos"] if item else {}
@@ -174,6 +177,11 @@ def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> l
 
     linhas, enviar = [], []
     motivo_nota = _impedimento_nota(nota, doc)
+    if motivo_nota is None:
+        try:
+            base["data_fato_gerador"], base["origem_data"] = _data_fornecimento(doc)
+        except ValueError as exc:
+            motivo_nota = "DATA_AMBIGUA", str(exc)
     for item in nota["itens"]:
         motivo, detalhe = motivo_nota or _impedimento_item(item) or (None, None)
         linha = nova(item, motivo=motivo, detalhe=detalhe)
@@ -193,7 +201,7 @@ def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> l
             linha.update(situacao="falha_tecnica", motivo="GATEWAY_INDISPONIVEL", detalhe="não tentado após falhas seguidas")
         return linhas
 
-    operacao = {"id": f"conf-{nota['sha256'][:32]}", "dhFatoGerador": doc["data_emissao"], "uf": uf, "municipio": municipio,
+    operacao = {"id": f"conf-{nota['sha256'][:32]}", "dhFatoGerador": base["data_fato_gerador"], "uf": uf, "municipio": municipio,
                 "itens": [_item_calculo(item) for item, _ in enviar]}
     try:
         resposta = motor.calcular(operacao)
@@ -229,7 +237,7 @@ def _conferir_nota(nota, motor, uf, municipio, tolerancia, versoes, avisos) -> l
 
 
 def _impedimento_nota(nota, doc) -> tuple[str, str | None] | None:
-    ilegiveis = sorted({"data_emissao", "finalidade", "competencia", "regime_emitente", "situacao_simples",
+    ilegiveis = sorted({"data_emissao", "data_saida_entrada", "data_prevista_entrega", "tipo_operacao", "finalidade", "competencia", "regime_emitente", "situacao_simples",
                         "compra_publica_ente"} & set(nota["documento"]["ilegiveis"]))
     if ilegiveis:
         return "CAMPO_ILEGIVEL", ", ".join(ilegiveis)
@@ -252,6 +260,29 @@ def _impedimento_nota(nota, doc) -> tuple[str, str | None] | None:
     return None
 
 
+def _data_fornecimento(doc) -> tuple[str, str]:
+    """Data presumida do fornecimento e o campo de onde ela saiu.
+
+    Bens: previsão de entrega, depois saída, depois emissão (Decreto 12.955/2026, art. 11, §§ 8º a 10,
+    na redação do Decreto 13.194/2026). A presunção admite prova em contrário, que não está na nota.
+    A NFS-e não traz as duas primeiras e fica com a emissão.
+    """
+    emissao = doc["data_emissao"]
+    prevista = doc.get("data_prevista_entrega")
+    if prevista:
+        dias = (date.fromisoformat(prevista[:10]) - date.fromisoformat(emissao[:10])).days
+        if not 0 <= dias <= _PRAZO_PREVISAO:
+            raise ValueError(f"previsão de entrega fora do prazo de {_PRAZO_PREVISAO} dias da emissão")
+        # Só o dia é informado; o horário e o fuso são os da emissão.
+        return prevista[:10] + emissao[10:], "data_prevista_entrega"
+    saida = doc.get("data_saida_entrada")
+    if saida and doc.get("tipo_operacao") == "1":
+        if datetime.fromisoformat(saida).date() < datetime.fromisoformat(emissao).date():
+            raise ValueError("saída anterior à emissão")
+        return saida, "data_saida_entrada"
+    return emissao, "data_emissao"
+
+
 def _impedimento_item(item) -> tuple[str, str | None] | None:
     campos = item["campos"]
     if item["nao_mapeados"]:
@@ -261,6 +292,9 @@ def _impedimento_item(item) -> tuple[str, str | None] | None:
     faltam = [c for c in ("cst", "classificacao") if c not in campos]
     if faltam:
         return "CAMPO_AUSENTE", ", ".join(faltam)
+    regime = regime_com_aliquota_propria(campos["classificacao"]["valor"])
+    if regime:
+        return "CASO_NAO_COBERTO", f"alíquota própria: {regime}"
     if "ncm" not in campos and "nbs" not in campos:
         return "CAMPO_AUSENTE", "ncm ou nbs"
     if any(c in campos for c in ("base", *_VALORES)):
@@ -401,7 +435,7 @@ def _campo(campos, nome, recalculado, divergente, causas) -> dict[str, Any]:
     }
 
 
-_COLUNAS = ("arquivo", "sha256", "tipo", "serie", "numero", "data", "posicao", "codigo", "cst", "classificacao", "base",
+_COLUNAS = ("arquivo", "sha256", "tipo", "serie", "numero", "data", "data_fato_gerador", "origem_data", "posicao", "codigo", "cst", "classificacao", "base",
             "situacao", "motivo", "detalhe")
 
 
