@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from brasilstack.reforma_tributaria import MotorTributario
+from brasilstack.reforma_tributaria import ErroMotor, MotorTributario
 from brasilstack.reforma_tributaria.api import criar_app
 from brasilstack.reforma_tributaria.auth import RegistroChaves
 from brasilstack.reforma_tributaria.conferencia import conferir, ler_entrada
@@ -133,6 +133,9 @@ def test_combustivel_monofasico_nao_e_calculado_com_a_aliquota_padrao(motor):
     # A redução do art. 347 da LC 214/2025 não vale para esses combustíveis.
     item = {"ncm": "27101259", "cst": "620", "cClassTrib": "620001", "baseCalculo": Decimal("1000.00"),
             "quantidade": 100, "unidade": "LT"}
+    with pytest.raises(ErroMotor, match="padrão não vale"):
+        motor.calcular(op(item))
+    item["aliquotasNominais"] = {"cbs": Decimal("10.4"), "ibsEstadual": Decimal("0.05"), "ibsMunicipal": Decimal("0.05")}
     objeto = motor.calcular(op(item))["resultado"]["objetos"][0]
     assert objeto["estadoItem"] == "NAO_IMPLEMENTADO"
     assert not objeto.get("tribCalc")

@@ -123,3 +123,13 @@ def test_tabela_embutida_tem_fonte_para_cada_ano_e_nenhuma_estimativa():
     for linha in dados["anos"].values():
         assert linha["estimativa"] is False
         assert linha["fontes"] and set(linha["fontes"]) <= ids
+
+
+@pytest.mark.parametrize("classificacao", ["010001", "010002", "221001", "620001"])
+def test_regime_com_aliquota_propria_exige_aliquota_informada(classificacao):
+    op = operacao(2027)
+    op["itens"][0].update(cst=classificacao[:3], cClassTrib=classificacao)
+    with pytest.raises(ErroAliquotas, match="padrão não vale"):
+        tabela().preencher(op)
+    op["itens"][0]["aliquotasNominais"] = {"cbs": "1", "ibsEstadual": "1", "ibsMunicipal": "1"}
+    assert tabela().preencher(op).itens_preenchidos == []

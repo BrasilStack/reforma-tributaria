@@ -285,3 +285,40 @@ def test_cli(tmp_path, monkeypatch, capsys):
     assert json.loads((tmp_path / "r.json").read_text("utf-8"))["resumo"]["linhas"] == 5
     assert (tmp_path / "r.csv").read_bytes().startswith(b"\xef\xbb\xbf")
     assert "conferido: 5" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("classificacao", ["010002", "221001", "620001"])
+def test_regime_com_aliquota_propria_nao_usa_a_padrao(classificacao):
+    motor = MotorFalso()
+    linha, outra = rodar(mudar(nota(), cst=classificacao[:3], classificacao=classificacao), motor=motor)["itens"]
+    assert (linha["situacao"], linha["motivo"]) == ("dado_insuficiente", "CASO_NAO_COBERTO")
+    assert outra["situacao"] == "conferido"
+    assert [i["numero"] for i in motor.pedidos[0]["itens"]] == [2]
+
+
+EMISSAO = "2026-12-30T10:00:00-03:00"
+SAIDA = "2027-01-02T08:00:00-03:00"
+
+
+@pytest.mark.parametrize("campos, data, origem", [
+    ({}, EMISSAO, "data_emissao"),
+    ({"data_saida_entrada": SAIDA, "tipo_operacao": "1"}, SAIDA, "data_saida_entrada"),
+    ({"data_saida_entrada": SAIDA, "tipo_operacao": "0"}, EMISSAO, "data_emissao"),
+    ({"data_saida_entrada": SAIDA, "tipo_operacao": "1", "data_prevista_entrega": "2027-01-04"},
+     "2027-01-04T10:00:00-03:00", "data_prevista_entrega"),
+    ({"data_prevista_entrega": "2027-03-30"}, "2027-03-30T10:00:00-03:00", "data_prevista_entrega"),
+])
+def test_data_do_fornecimento_na_virada_do_ano(campos, data, origem):
+    motor = MotorFalso()
+    linha = rodar(documento(nota(), data_emissao=EMISSAO, **campos), motor=motor)["itens"][0]
+    assert motor.pedidos[0]["dhFatoGerador"] == linha["data_fato_gerador"] == data
+    assert (linha["data"], linha["origem_data"]) == (EMISSAO, origem)
+
+
+@pytest.mark.parametrize("campos", [
+    {"data_prevista_entrega": "2027-03-31"}, {"data_prevista_entrega": "2026-12-29"}, {"data_prevista_entrega": "2027-02-30"},
+    {"data_saida_entrada": "2026-12-29T10:00:00-03:00", "tipo_operacao": "1"},
+])
+def test_data_fora_da_presuncao_e_insuficiente(campos):
+    linha = rodar(documento(nota(), data_emissao=EMISSAO, **campos))["itens"][0]
+    assert (linha["situacao"], linha["motivo"]) == ("dado_insuficiente", "DATA_AMBIGUA")

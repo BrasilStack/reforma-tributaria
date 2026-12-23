@@ -105,9 +105,12 @@ Limites:
 - A **base e a classificação informadas são aceitas como estão**. Se estiverem erradas, o item pode sair `conferido`.
 - UF e município valem para o lote inteiro e são escolha sua. A nota traz mais de um município, e a regra de escolha
   ainda depende de revisão tributária.
-- Usa a data de emissão como data do fato gerador, uma premissa também pendente de revisão.
+- A data do fato gerador é presumida: previsão de entrega, depois saída, depois emissão (Decreto 12.955/2026, art. 11,
+  §§ 8º a 10). O relatório mostra a data usada e sua origem. Se a entrega real foi em outro dia, vale a real. Exige o
+  contrato 1.1 do `fiscal`; com o 1.0, só a emissão é conhecida. Na NFS-e, usa a emissão.
+- Pagamento antecipado e serviço continuado têm regras próprias de data, que não são verificadas.
 - Ficam como `dado_insuficiente`: Simples Nacional, devolução, ajuste, notas de crédito e débito, compra pública,
-  diferimento, monofásico, crédito presumido e Imposto Seletivo.
+  diferimento, monofásico, crédito presumido, Imposto Seletivo, serviços financeiros e regimes opcionais de imóveis.
 - A tolerância padrão é zero e se aplica só aos valores em reais.
 - O CSV usa `;` e vírgula decimal. Os relatórios contêm dados fiscais: proteja os arquivos.
 

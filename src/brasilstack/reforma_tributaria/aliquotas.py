@@ -20,6 +20,18 @@ from typing import Any
 
 PRIMEIRO_ANO_NOMINAL = 2027
 
+# Início do cClassTrib de regimes com alíquota própria. A calculadora oficial aplica a alíquota
+# recebida mesmo nesses casos, então preencher com a padrão daria um valor errado sem erro algum.
+REGIMES_COM_ALIQUOTA_PROPRIA = {
+    "010": "serviços financeiros (LC 214/2025, arts. 189 e 233)",
+    "221": "regimes opcionais de bens imóveis (LC 214/2025, arts. 485 a 487)",
+    "620": "combustíveis do regime monofásico (LC 214/2025, arts. 172 a 180)",
+}
+
+
+def regime_com_aliquota_propria(classificacao: Any) -> str | None:
+    return REGIMES_COM_ALIQUOTA_PROPRIA.get(str(classificacao or "")[:3])
+
 
 class ErroAliquotas(ValueError):
     """Operação sem dados suficientes para definir as alíquotas."""
@@ -108,6 +120,12 @@ class TabelaAliquotas:
             if faltantes:
                 raise ErroAliquotas(
                     f"Não há alíquota cadastrada para {ano}: {', '.join(faltantes)} (item {item.get('numero')}). "
+                    "Informe 'aliquotasNominais' no item."
+                )
+            regime = regime_com_aliquota_propria(item.get("cClassTrib"))
+            if regime and any(nominais.get(c) is None for c in padrao):
+                raise ErroAliquotas(
+                    f"A alíquota padrão não vale para {regime} (item {item.get('numero')}). "
                     "Informe 'aliquotasNominais' no item."
                 )
             for chave, valor in padrao.items():
