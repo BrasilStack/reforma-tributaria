@@ -7,6 +7,7 @@
   <img src="assets/branding/badge-idioma.svg" alt="Idioma: PT-BR">
   <img src="assets/branding/badge-area.svg" alt="Domínio: Fiscal e tributário">
   <img src="assets/branding/badge-tipo.svg" alt="Tipo: Produto">
+  <img src="assets/branding/badge-open-source.svg" alt="Open source: Apache-2.0">
 </p>
 <!-- brasilstack-brand:end -->
 
@@ -115,3 +116,7 @@ commit em `deploy/calculadora-oficial/VERSAO` e rode `scripts/baixar-calculadora
 4. Simples Nacional (calculadora oficial `calculadora-rtc-simples-nacional`).
 5. Portal web.
 6. Cotas por empresa e testes de regressão contra a calculadora oficial.
+
+## Licença
+
+Código aberto sob a [Apache License 2.0](LICENSE). A licença não concede direito de uso das marcas BrasilStack; materiais de terceiros seguem as próprias licenças.
