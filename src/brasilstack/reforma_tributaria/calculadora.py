@@ -26,6 +26,8 @@ class RespostaCalculadora:
     status: int
     corpo: Any
     avisos: list[str]
+    versao_aplicacao: str | None = None
+    versao_banco: str | None = None
 
 
 class CalculadoraOficial:
@@ -50,7 +52,13 @@ class CalculadoraOficial:
             corpo = decimais.ler(resposta.content)
         except ValueError:
             corpo = resposta.text
-        return RespostaCalculadora(resposta.status_code, corpo, avisos)
+        return RespostaCalculadora(
+            resposta.status_code,
+            corpo,
+            avisos,
+            versao_aplicacao=resposta.headers.get("x-calc-app-version"),
+            versao_banco=resposta.headers.get("x-calc-db-version"),
+        )
 
     async def calcular(self, operacao: dict[str, Any]) -> RespostaCalculadora:
         """Cálculo com observabilidade: erros por item, sem rejeitar a operação inteira."""

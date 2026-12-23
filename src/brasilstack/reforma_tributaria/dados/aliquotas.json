@@ -1,4 +1,5 @@
 {
+  "versao": "2026-12-23",
   "aviso": "Somente alíquotas fixadas em norma. Ano ou tributo sem alíquota fixada fica ausente e gera erro: não preencher com estimativa. Revisão tributária humana pendente (ver verificationStatus das fontes).",
   "anos": {
     "2027": {

@@ -141,13 +141,21 @@ def criar_app(
 
         resposta = await request.app.state.calculadora.calcular(preenchido.operacao)
         avisos = preenchido.avisos + resposta.avisos
+        versoes = {
+            "gateway": __version__,
+            "calculadora": resposta.versao_aplicacao,
+            "banco_calculadora": resposta.versao_banco,
+            "tabela_aliquotas": request.app.state.tabela.versao,
+        }
         id_calculo = await asyncio.to_thread(
-            request.app.state.auditoria.registrar, empresa, preenchido.operacao, resposta.corpo, resposta.status, avisos
+            request.app.state.auditoria.registrar,
+            empresa, preenchido.operacao, resposta.corpo, resposta.status, avisos, versoes,
         )
         conteudo = {
             "id_calculo": id_calculo,
             "aliquotas_estimadas": preenchido.estimativa,
             "avisos": avisos,
+            "versoes": versoes,
             "resultado": resposta.corpo,
         }
         return RespostaDecimal(status_code=resposta.status, content=conteudo)

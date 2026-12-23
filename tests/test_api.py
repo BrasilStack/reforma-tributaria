@@ -1,10 +1,12 @@
 import json
+import sqlite3
 from decimal import Decimal
 
 import pytest
 
 from brasilstack.reforma_tributaria import ErroMotor, MotorTributario
 from brasilstack.reforma_tributaria.aliquotas import TabelaAliquotas
+from brasilstack.reforma_tributaria.auditoria import Auditoria
 
 from .conftest import operacao
 
@@ -136,3 +138,33 @@ def test_decimais_exatos_ate_a_calculadora_e_no_historico(ambiente, calculadora_
 def test_corpo_invalido_retorna_422(ambiente, corpo):
     resposta = ambiente["cliente"].post("/v1/calculos", content=corpo, headers=cabecalho(ambiente["chave_a"]))
     assert resposta.status_code == 422
+
+
+def test_versoes_no_resultado_e_no_historico(ambiente):
+    cliente, chave = ambiente["cliente"], cabecalho(ambiente["chave_a"])
+    corpo = cliente.post("/v1/calculos", json=operacao(2027), headers=chave).json()
+    versoes = corpo["versoes"]
+    assert versoes["calculadora"] == "teste" and versoes["banco_calculadora"] == "V0000"
+    assert versoes["tabela_aliquotas"] == TabelaAliquotas.carregar().versao
+    assert cliente.get(f"/v1/calculos/{corpo['id_calculo']}", headers=chave).json()["versoes"] == versoes
+
+
+def test_versao_da_tabela_muda_com_o_conteudo():
+    linha = {"cbs": "1", "ibsEstadual": "1", "ibsMunicipal": "1"}
+    a = TabelaAliquotas({"versao": "x", "anos": {"2027": linha}})
+    b = TabelaAliquotas({"versao": "x", "anos": {"2027": {**linha, "cbs": "2"}}})
+    assert a.versao.startswith("x+") and a.versao != b.versao
+
+
+def test_historico_antigo_sem_versoes_continua_legivel(tmp_path):
+    caminho = tmp_path / "antigo.db"
+    with sqlite3.connect(caminho) as banco:
+        banco.execute("CREATE TABLE calculos (id TEXT PRIMARY KEY, empresa TEXT NOT NULL, criado_em TEXT NOT NULL, "
+                      "status_http INTEGER NOT NULL, quantidade_itens INTEGER NOT NULL, operacao TEXT NOT NULL, "
+                      "resposta TEXT NOT NULL, avisos TEXT NOT NULL)")
+        banco.execute("INSERT INTO calculos VALUES ('1', 'A', '2026-01-01', 200, 1, '{}', '{}', '[]')")
+    auditoria = Auditoria(caminho)
+    assert auditoria.obter("A", "1")["versoes"] == {}
+    novo = auditoria.registrar("A", {}, {}, 200, [], {"calculadora": "1"})
+    assert auditoria.obter("A", novo)["versoes"] == {"calculadora": "1"}
+    auditoria.fechar()
