@@ -79,6 +79,38 @@ with MotorTributario(chave_api="mt_...", url="http://localhost:8000") as motor:
 | `GET /v1/dados-abertos/...` | tabelas oficiais (cClassTrib, CST, NCM, NBS, fundamentação, alíquotas) |
 | `GET /saude` | estado do gateway e versão da calculadora |
 
+## Conferência em lote
+
+**Experimental, sem revisão contábil.** Compara o IBS e a CBS informados nas notas com o recálculo. Usa a saída do
+[`fiscal`](https://github.com/BrasilStack/fiscal), que lê os XMLs localmente:
+
+```bash
+brasilstack-fiscal --extrair notas/*.xml > notas.jsonl
+export BRASILSTACK_CHAVE_API=mt_...
+brasilstack-conferencia notas.jsonl --uf RS --municipio 4314902 --csv relatorio.csv --json relatorio.json
+```
+
+| Situação | Significado |
+|---|---|
+| `conferido` | Informado e recalculado coincidem, dentro da tolerância |
+| `divergente` | Valor, alíquota ou redução não coincidem |
+| `dado_insuficiente` | A nota não permite concluir ou o caso não é coberto; veja `motivo` |
+| `falha_tecnica` | O cálculo não respondeu; rode de novo |
+
+Todo item aparece no relatório, e uma nota ilegível ocupa uma linha. O JSON traz a localização de cada campo no XML,
+o fundamento, as versões usadas e as causas possíveis. Uma causa só é apontada quando reproduz o valor informado.
+
+Limites:
+
+- A **base e a classificação informadas são aceitas como estão**. Se estiverem erradas, o item pode sair `conferido`.
+- UF e município valem para o lote inteiro e são escolha sua. A nota traz mais de um município, e a regra de escolha
+  ainda depende de revisão tributária.
+- Usa a data de emissão como data do fato gerador, uma premissa também pendente de revisão.
+- Ficam como `dado_insuficiente`: Simples Nacional, devolução, ajuste, notas de crédito e débito, compra pública,
+  diferimento, monofásico, crédito presumido e Imposto Seletivo.
+- A tolerância padrão é zero e se aplica só aos valores em reais.
+- O CSV usa `;` e vírgula decimal. Os relatórios contêm dados fiscais: proteja os arquivos.
+
 ## Alíquotas
 
 A partir de 2027, a calculadora oficial precisa receber as alíquotas. O gateway completa o que
@@ -139,7 +171,7 @@ e rode a regressão. Se um valor mudar, confirme a causa na regra antes de alter
 
 ## Próximas etapas
 
-1. Importação de XML de NF-e/NFS-e e de planilhas, com recálculo e relatório de divergências.
+1. Conferência em lote: cobrir os casos hoje insuficientes e criar interface.
 2. Apuração (débitos × créditos × saldo a recolher) e simulação de split payment.
 3. Comparativo da carga atual (PIS/Cofins/ICMS/ISS) com a nova, ano a ano até 2033.
 4. Simples Nacional (calculadora oficial `calculadora-rtc-simples-nacional`).

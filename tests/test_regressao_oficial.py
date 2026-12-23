@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from brasilstack.reforma_tributaria import MotorTributario
 from brasilstack.reforma_tributaria.api import criar_app
 from brasilstack.reforma_tributaria.auth import RegistroChaves
+from brasilstack.reforma_tributaria.conferencia import conferir, ler_entrada
 from brasilstack.reforma_tributaria.config import Config
 
 URL = os.environ.get("BRASILSTACK_TESTE_CALCULADORA_URL")
@@ -141,3 +143,24 @@ def test_calculadora_ainda_nao_tem_aliquota_oficial_de_2027(motor):
     resposta = motor._cliente.get("/v1/dados-abertos/aliquota-uniao", params={"data": "2027-01-01"},
                                   headers=motor._cabecalhos)
     assert resposta.status_code == 404
+
+
+def test_conferencia_em_lote(motor):
+    notas = ler_entrada((Path(__file__).parent / "dados/notas-extraidas.jsonl").read_text("utf-8"))
+    certo = conferir(notas, motor, uf="RS", municipio=4314902)
+    assert certo["resumo"]["situacoes"] == {"conferido": 5, "divergente": 0, "dado_insuficiente": 0, "falha_tecnica": 0}
+    assert certo["versoes"][0]["calculadora"] == VERSAO_APLICACAO
+    assert "Art. 129" in certo["itens"][1]["fundamento"]["cbs"]
+
+    campos = [item["campos"] for item in notas[0]["itens"]]
+    campos[0]["cbs_aliquota"]["valor"], campos[0]["cbs_valor"]["valor"] = "8.8000", "88.00"
+    campos[1]["ncm"]["valor"] = "99999999"
+    # Imunidade: a calculadora responde sem grupo de tributo.
+    isento = notas[1]["itens"][0]["campos"]
+    isento["cst"]["valor"], isento["classificacao"]["valor"] = "410", "410001"
+    errado = conferir(notas, motor, uf="RS", municipio=4314902)
+    assert [(i["situacao"], i["motivo"]) for i in errado["itens"][:3]] == [
+        ("divergente", None), ("dado_insuficiente", "RECUSADO_PELA_CALCULADORA"), ("divergente", None)]
+    assert errado["itens"][0]["comparacao"][0]["causas_possiveis"] == ["ALIQUOTA_DIFERENTE"]
+    assert errado["itens"][2]["comparacao"][0]["causas_possiveis"] == ["CLASSIFICACAO_SEM_TRIBUTO"]
+    assert errado == conferir(notas, motor, uf="RS", municipio=4314902)
