@@ -148,12 +148,25 @@ def test_calculadora_ainda_nao_tem_aliquota_oficial_de_2027(motor):
     assert resposta.status_code == 404
 
 
+def test_base_com_frete_desconto_e_tributos(motor):
+    # 1.000 + 50 - 100 - 170 - 20 = 760; PIS e Cofins não saem da base em 2027 e saem em 2026.
+    dados = {"tipoDocumento": 55, "natureza": "bem", "vProd": Decimal("1000.00"), "vFrete": Decimal("50.00"),
+             "vDesc": Decimal("100.00"), "vICMS": Decimal("170.00"), "vFCP": Decimal("20.00"), "vPIS": Decimal("10.00")}
+    assert Decimal(motor.base_calculo_nfe({**dados, "anoFatoGerador": 2027})["baseRG"]) == Decimal("760.00")
+    assert Decimal(motor.base_calculo_nfe({**dados, "anoFatoGerador": 2026})["baseRG"]) == Decimal("750.00")
+    servico = {"anoFatoGerador": 2027, "opSimpNac": "1", "situacao": "comum", "vServ": Decimal("1000.00"),
+               "vDescIncond": Decimal("100.00"), "vISSQN": Decimal("45.00")}
+    assert Decimal(motor.base_calculo_nfse(servico)["baseRG"]) == Decimal("855.00")
+
+
 def test_conferencia_em_lote(motor):
     notas = ler_entrada((Path(__file__).parent / "dados/notas-extraidas.jsonl").read_text("utf-8"))
     certo = conferir(notas, motor, uf="RS", municipio=4314902)
     assert certo["resumo"]["situacoes"] == {"conferido": 5, "divergente": 0, "dado_insuficiente": 0, "falha_tecnica": 0}
     assert certo["versoes"][0]["calculadora"] == VERSAO_APLICACAO
     assert "Art. 129" in certo["itens"][1]["fundamento"]["cbs"]
+
+    assert certo["resumo"]["bases"] == {"conferida": 5, "divergente": 0, "nao_verificada": 0}
 
     campos = [item["campos"] for item in notas[0]["itens"]]
     campos[0]["cbs_aliquota"]["valor"], campos[0]["cbs_valor"]["valor"] = "8.8000", "88.00"

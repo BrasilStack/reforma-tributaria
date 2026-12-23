@@ -20,8 +20,9 @@ D = Decimal
 class MotorFalso:
     """Responde no formato da calculadora oficial, com as alíquotas de 2027."""
 
-    def __init__(self, erro=None, alterar=None):
+    def __init__(self, erro=None, alterar=None, erro_base=None):
         self.erro, self.alterar, self.pedidos = erro, alterar, []
+        self.erro_base, self.bases = erro_base, []
 
     def calcular(self, operacao):
         self.pedidos.append(operacao)
@@ -32,6 +33,18 @@ class MotorFalso:
         if self.alterar:
             self.alterar(resposta["resultado"]["objetos"])
         return resposta
+
+    def base_calculo_nfe(self, dados):
+        self.bases.append(dados)
+        if self.erro_base:
+            raise self.erro_base
+        soma = sum(dados.get(c, D(0)) for c in ("vProd", "vFrete", "vSeg", "vOutro"))
+        fora = ("vDesc", "vICMS", "vFCP", "vICMSMono", "vICMSUFDest", "vFCPUFDest", "vISSQN")
+        return {"baseRG": str(soma - sum(dados.get(c, D(0)) for c in fora)), "avisos": []}
+
+    def base_calculo_nfse(self, dados):
+        self.bases.append(dados)
+        return {"baseRG": str(dados["vServ"] - dados.get("vDescIncond", D(0)) - dados.get("vISSQN", D(0))), "erros": []}
 
     @staticmethod
     def _objeto(item):
@@ -109,7 +122,8 @@ def test_causa_so_quando_reproduz_o_valor(posicao, valores, causa):
 
 def test_arredondamento_e_tolerancia():
     # 12,00 x 10,4% = 1,248 e 12,00 x 0,05% = 0,006
-    alvo = mudar(nota(), base="12.00", cbs_valor="1.24", ibs_uf_valor="0.01", ibs_municipio_valor="0.01", ibs_valor="0.02")
+    alvo = mudar(nota(), base="12.00", cbs_valor="1.24", ibs_uf_valor="0.01", ibs_municipio_valor="0.01", ibs_valor="0.02",
+                 valor_bruto="12.00")
     linha = rodar(alvo)["itens"][0]
     assert campo(linha, "cbs_valor")["causas_possiveis"] == ["ARREDONDAMENTO"]
     assert rodar(alvo, tolerancia=D("0.01"))["itens"][0]["situacao"] == "conferido"
@@ -242,7 +256,7 @@ def test_relatorio_reproduzivel_e_repeticao_avisada():
 
 
 @pytest.mark.parametrize("texto", [
-    "{", "[]", "{}", TEXTO.replace('"contrato": "1.0"', '"contrato": "2.0"'), TEXTO.replace('"104.00"', '"1e2"'),
+    "{", "[]", "{}", TEXTO.replace('"contrato": "1.2"', '"contrato": "2.0"'), TEXTO.replace('"104.00"', '"1e2"'),
     TEXTO.replace('"104.00"', "104.00"), TEXTO.replace('"posicao": 2', '"posicao": 1'),
 ])
 def test_entrada_fora_do_contrato_e_recusada(texto):
@@ -275,6 +289,10 @@ def test_cli(tmp_path, monkeypatch, capsys):
 
     def responder(request):
         operacao = json.loads(request.content, parse_float=D)
+        if "itens" not in operacao:
+            dados = {k: D(v) if k.startswith("v") else v for k, v in operacao.items()}
+            falso = MotorFalso()
+            return httpx.Response(200, json=(falso.base_calculo_nfse if "vServ" in dados else falso.base_calculo_nfe)(dados))
         for item in operacao["itens"]:
             item["baseCalculo"] = D(item["baseCalculo"])
         return httpx.Response(200, json=MotorFalso().calcular(operacao))
@@ -322,3 +340,74 @@ def test_data_do_fornecimento_na_virada_do_ano(campos, data, origem):
 def test_data_fora_da_presuncao_e_insuficiente(campos):
     linha = rodar(documento(nota(), data_emissao=EMISSAO, **campos))["itens"][0]
     assert (linha["situacao"], linha["motivo"]) == ("dado_insuficiente", "DATA_AMBIGUA")
+
+
+def test_base_confere_nas_notas_ficticias():
+    motor = MotorFalso()
+    relatorio = rodar(*ler_entrada(TEXTO), motor=motor)
+    assert relatorio["resumo"]["bases"] == {"conferida": 5, "divergente": 0, "nao_verificada": 0}
+    assert {d.get("tipoDocumento") for d in motor.bases} == {55, 65, None}
+
+
+# Produto 1.000 + frete 50 - desconto 100 - ICMS 170 = 780
+COMPONENTES = {"valor_frete": "50.00", "valor_desconto": "100.00", "icms_cst": "00", "icms_valor": "170.00"}
+
+
+@pytest.mark.parametrize("base, situacao, causas", [
+    ("780.00", "conferida", []),
+    ("730.00", "divergente", ["VALOR_FRETE_NAO_SOMADO"]),
+    ("950.00", "divergente", ["ICMS_VALOR_NAO_EXCLUIDO"]),
+    ("880.00", "divergente", ["VALOR_DESCONTO_NAO_EXCLUIDO"]),
+    ("1000.00", "divergente", ["BASE_IGUAL_AO_VALOR_BRUTO"]),
+    ("781.00", "divergente", ["NAO_IDENTIFICADA"]),
+])
+def test_base_divergente(base, situacao, causas):
+    cbs, ibs = (str((D(base) * D(p) / 100).quantize(D("0.01"), ROUND_HALF_EVEN)) for p in ("10.4", "0.05"))
+    alvo = mudar(nota(), **COMPONENTES, base=base, cbs_valor=cbs, ibs_uf_valor=ibs, ibs_municipio_valor=ibs,
+                 ibs_valor=str(2 * D(ibs)))
+    linha = rodar(alvo)["itens"][0]
+    assert linha["conferencia_base"] == {"situacao": situacao, "motivo": None}
+    assert linha["situacao"] == ("conferido" if situacao == "conferida" else "divergente")
+    assert (campo(linha, "base")["recalculado"], campo(linha, "base")["causas_possiveis"]) == ("780.00", causas)
+    # O imposto está certo sobre a base informada: a divergência é só da base.
+    assert [c["campo"] for c in linha["comparacao"] if c["divergente"]] == ([] if situacao == "conferida" else ["base"])
+
+
+@pytest.mark.parametrize("valores, motivo", [
+    ({"icms_cst": "60"}, "substituição"), ({"icms_cst": "90", "icms_st": "10.00"}, "substituição"),
+    ({"icms_desonerado": "10.00"}, "desonerado"), ({"bem_usado": "1"}, "usado"), ({"compoe_total": "0"}, "total"),
+    ({"cfop": "3102"}, "importação"),
+])
+def test_base_que_a_formula_nao_resolve_nao_e_verificada(valores, motivo):
+    motor = MotorFalso()
+    linha = rodar(mudar(nota(), **valores), motor=motor)["itens"][0]
+    assert linha["situacao"] == "conferido"
+    assert linha["conferencia_base"]["situacao"] == "nao_verificada" and motivo in linha["conferencia_base"]["motivo"]
+    assert len(motor.bases) == 1  # só o outro item
+
+
+def test_base_com_extracao_antiga_e_recusa():
+    alvo = nota()
+    alvo["itens"][0]["ausentes"].remove("issqn_valor")
+    assert "1.2" in rodar(alvo)["itens"][0]["conferencia_base"]["motivo"]
+    linha = rodar(nota(), motor=MotorFalso(erro_base=ErroMotor(422, "x")))["itens"][0]
+    assert (linha["situacao"], linha["conferencia_base"]["situacao"]) == ("conferido", "nao_verificada")
+
+
+@pytest.mark.parametrize("erro", [ErroMotor(503, "x"), httpx.ConnectError("x")])
+def test_falha_no_servico_de_base_nao_sai_como_conferido(erro):
+    linhas = rodar(nota(), motor=MotorFalso(erro_base=erro))["itens"]
+    assert {(i["situacao"], i["motivo"]) for i in linhas} == {("falha_tecnica", "GATEWAY_INDISPONIVEL")}
+
+
+def test_servico_de_base_fora_do_ar_para_de_ser_chamado():
+    notas = [mudar(nota(), valor_bruto=f"{n}.00") for n in range(1, 11)]
+    motor = MotorFalso(erro_base=httpx.ConnectError("x"))
+    assert rodar(*notas, motor=motor)["resumo"]["situacoes"]["falha_tecnica"] == 20
+    assert len(motor.bases) == 3
+
+
+def test_base_repetida_nao_gera_novo_pedido():
+    motor = MotorFalso()
+    rodar(nota(), nota(), motor=motor)
+    assert len(motor.bases) == 2

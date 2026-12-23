@@ -93,7 +93,7 @@ brasilstack-conferencia notas.jsonl --uf RS --municipio 4314902 --csv relatorio.
 | Situação | Significado |
 |---|---|
 | `conferido` | Informado e recalculado coincidem, dentro da tolerância |
-| `divergente` | Valor, alíquota ou redução não coincidem |
+| `divergente` | Base, valor, alíquota ou redução não coincidem |
 | `dado_insuficiente` | A nota não permite concluir ou o caso não é coberto; veja `motivo` |
 | `falha_tecnica` | O cálculo não respondeu; rode de novo |
 
@@ -102,7 +102,12 @@ o fundamento, as versões usadas e as causas possíveis. Uma causa só é aponta
 
 Limites:
 
-- A **base e a classificação informadas são aceitas como estão**. Se estiverem erradas, o item pode sair `conferido`.
+- A **classificação informada é aceita como está**. Se estiver errada, o item pode sair `conferido`.
+- A **base** é comparada com a do serviço da calculadora oficial, que soma produto, frete, seguro e outras despesas e
+  subtrai desconto, ICMS, FCP e ISS. Exige o contrato 1.2 do `fiscal`. Fica `nao_verificada`, com o motivo, em ICMS por
+  substituição tributária, retido ou desonerado, importação, bem usado, item fora do total e locação de imóvel. Nesses
+  casos, `conferido` vale só para o cálculo do tributo.
+- O imposto é recalculado sobre a base informada, mesmo quando ela diverge.
 - UF e município valem para o lote inteiro e são escolha sua. A nota traz mais de um município, e a regra de escolha
   ainda depende de revisão tributária.
 - A data do fato gerador é presumida: previsão de entrega, depois saída, depois emissão (Decreto 12.955/2026, art. 11,
