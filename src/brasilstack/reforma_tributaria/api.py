@@ -11,10 +11,10 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
-from . import __version__
+from . import __version__, decimais
 from .aliquotas import ErroAliquotas, TabelaAliquotas
 from .auditoria import Auditoria
 from .auth import RegistroChaves
@@ -23,6 +23,32 @@ from .config import Config
 
 _CAMINHO_DADOS_ABERTOS = re.compile(r"^[a-z0-9][a-z0-9\-/]{0,200}$")
 _LIMITE_ITENS = 990  # limite de itens de uma NF-e
+
+
+_CORPO_OBJETO = {
+    "requestBody": {"required": True, "content": {"application/json": {"schema": {"type": "object"}}}}
+}
+
+
+class RespostaDecimal(JSONResponse):
+    """Resposta JSON que preserva os decimais exatos."""
+
+    def render(self, content: Any) -> bytes:
+        return decimais.escrever(content).encode()
+
+
+async def corpo_decimal(request: Request) -> dict[str, Any]:
+    """Lê o corpo sem converter números para float."""
+    try:
+        corpo = decimais.ler(await request.body())
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(422, "Corpo JSON inválido.") from exc
+    if not isinstance(corpo, dict):
+        raise HTTPException(422, "O corpo deve ser um objeto JSON.")
+    return corpo
+
+
+Corpo = Annotated[dict[str, Any], Depends(corpo_decimal)]
 
 
 def criar_app(
@@ -82,19 +108,24 @@ def criar_app(
             detalhe = versao.corpo if calculadora_ok else None
         except CalculadoraIndisponivel:
             calculadora_ok, detalhe = False, None
-        return JSONResponse(
+        return RespostaDecimal(
             status_code=200 if calculadora_ok else 503,
             content={"gateway": "ok", "calculadora": "ok" if calculadora_ok else "indisponivel",
                      "versao_calculadora": detalhe},
         )
 
-    @app.post("/v1/calculos", tags=["cálculo"])
-    async def calcular(request: Request, empresa: Empresa, operacao: Annotated[dict[str, Any], Body()]):
+    @app.post("/v1/calculos", tags=["cálculo"], openapi_extra=_CORPO_OBJETO)
+    async def calcular(
+        request: Request,
+        empresa: Empresa,
+        operacao: Corpo,
+        aceitar_estimativas: bool = Query(False, description="Aceita alíquotas marcadas como estimativa na tabela."),
+    ):
         """Calcula CBS, IBS e IS de uma operação, item a item.
 
         A partir de 2027, os itens sem `aliquotasNominais` recebem as alíquotas da
-        tabela do gateway (ver `avisos`). Itens com erro voltam com
-        `estadoItem = INCONSISTENCIA_ENTRADA` sem derrubar o restante.
+        tabela do gateway (ver `avisos`); sem alíquota cadastrada para o ano, retorna 422.
+        Itens com erro voltam com `estadoItem = INCONSISTENCIA_ENTRADA` sem derrubar o restante.
         """
         itens = operacao.get("itens")
         if not isinstance(itens, list) or not itens:
@@ -104,7 +135,7 @@ def criar_app(
         operacao.setdefault("id", uuid.uuid4().hex)
         operacao.setdefault("versao", "1.0.0")
         try:
-            preenchido = request.app.state.tabela.preencher(operacao)
+            preenchido = request.app.state.tabela.preencher(operacao, aceitar_estimativas)
         except ErroAliquotas as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -119,7 +150,7 @@ def criar_app(
             "avisos": avisos,
             "resultado": resposta.corpo,
         }
-        return JSONResponse(status_code=resposta.status, content=conteudo)
+        return RespostaDecimal(status_code=resposta.status, content=conteudo)
 
     @app.get("/v1/calculos", tags=["histórico"])
     async def listar_calculos(request: Request, empresa: Empresa, limite: int = Query(50, ge=1, le=500)):
@@ -130,18 +161,18 @@ def criar_app(
         registro = await asyncio.to_thread(request.app.state.auditoria.obter, empresa, id_calculo)
         if registro is None:
             raise HTTPException(404, "Cálculo não encontrado.")
-        return registro
+        return RespostaDecimal(registro)
 
-    async def _repassar(resposta) -> JSONResponse:
-        return JSONResponse(status_code=resposta.status, content=resposta.corpo)
+    async def _repassar(resposta) -> RespostaDecimal:
+        return RespostaDecimal(status_code=resposta.status, content=resposta.corpo)
 
-    @app.post("/v1/base-calculo/nfe", tags=["base de cálculo"])
-    async def base_calculo_nfe(request: Request, _: Empresa, dados: Annotated[dict[str, Any], Body()]):
+    @app.post("/v1/base-calculo/nfe", tags=["base de cálculo"], openapi_extra=_CORPO_OBJETO)
+    async def base_calculo_nfe(request: Request, _: Empresa, dados: Corpo):
         """Base de cálculo unificada para NF-e/NFC-e (componentes da nota → bases do RG, IS e SN)."""
         return await _repassar(await request.app.state.calculadora.base_calculo(dados))
 
-    @app.post("/v1/base-calculo/nfse", tags=["base de cálculo"])
-    async def base_calculo_nfse(request: Request, _: Empresa, dados: Annotated[dict[str, Any], Body()]):
+    @app.post("/v1/base-calculo/nfse", tags=["base de cálculo"], openapi_extra=_CORPO_OBJETO)
+    async def base_calculo_nfse(request: Request, _: Empresa, dados: Corpo):
         return await _repassar(await request.app.state.calculadora.base_calculo(dados, nfse=True))
 
     @app.get("/v1/dados-abertos/{caminho:path}", tags=["consultas"])

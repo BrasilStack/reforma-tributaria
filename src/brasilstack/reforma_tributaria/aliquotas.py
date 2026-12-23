@@ -2,7 +2,8 @@
 
 A calculadora oficial só tem alíquotas de referência cadastradas para 2026 e
 exige ``aliquotasNominais`` (cbs, ibsEstadual, ibsMunicipal) em cada item a
-partir de 2027. Esta tabela preenche o que o cliente não informou.
+partir de 2027. Esta tabela preenche o que o cliente não informou, somente com
+alíquotas cadastradas para o próprio ano. Estimativas exigem opção explícita.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import copy
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,16 @@ def ano_fato_gerador(operacao: dict[str, Any]) -> int:
         raise ErroAliquotas(f"'dhFatoGerador' inválido: {texto!r}") from exc
 
 
+def _decimal(valor: Any) -> Decimal:
+    try:
+        numero = Decimal(str(valor))
+    except InvalidOperation as exc:
+        raise ErroAliquotas(f"Alíquota inválida na tabela: {valor!r}") from exc
+    if not numero.is_finite() or numero < 0:
+        raise ErroAliquotas(f"Alíquota inválida na tabela: {valor!r}")
+    return numero
+
+
 class TabelaAliquotas:
     def __init__(self, dados: dict[str, Any]):
         self._anos = {int(ano): valores for ano, valores in dados.get("anos", {}).items()}
@@ -57,57 +69,73 @@ class TabelaAliquotas:
             texto = Path(caminho).read_text("utf-8")
         return cls(json.loads(texto))
 
-    def _linha_do_ano(self, ano: int) -> dict[str, Any]:
-        if ano in self._anos:
-            return self._anos[ano]
-        anteriores = [a for a in self._anos if a <= ano]
-        if not anteriores:
-            raise ErroAliquotas(f"Não há alíquotas cadastradas para {ano}.")
-        return self._anos[max(anteriores)]  # após o último ano, vale o modelo final
-
     def _seletivo_para(self, ncm: str | None) -> dict[str, Any] | None:
         if not ncm:
             return None
         candidatos = [p for p in self._seletivo if ncm.startswith(p)]
         return self._seletivo[max(candidatos, key=len)] if candidatos else None
 
-    def preencher(self, operacao: dict[str, Any]) -> ResultadoPreenchimento:
-        """Devolve uma cópia da operação com as alíquotas que faltavam preenchidas."""
+    def preencher(self, operacao: dict[str, Any], aceitar_estimativas: bool = False) -> ResultadoPreenchimento:
+        """Devolve uma cópia da operação com as alíquotas que faltavam preenchidas.
+
+        Levanta ``ErroAliquotas`` se faltar alíquota para o ano ou se a única
+        disponível for estimativa e ``aceitar_estimativas`` for falso.
+        """
         resultado = ResultadoPreenchimento(operacao=copy.deepcopy(operacao))
         ano = ano_fato_gerador(operacao)
         if ano < PRIMEIRO_ANO_NOMINAL:
             return resultado
 
-        linha = self._linha_do_ano(ano)
+        linha = self._anos.get(ano, {})
         uf = str(operacao.get("uf") or "").upper()
         municipio = str(operacao.get("municipio") or "")
         padrao = {
-            "cbs": linha["cbs"],
-            "ibsEstadual": self._por_uf.get(uf, {}).get(str(ano), linha["ibsEstadual"]),
-            "ibsMunicipal": self._por_municipio.get(municipio, {}).get(str(ano), linha["ibsMunicipal"]),
+            "cbs": linha.get("cbs"),
+            "ibsEstadual": self._por_uf.get(uf, {}).get(str(ano), linha.get("ibsEstadual")),
+            "ibsMunicipal": self._por_municipio.get(municipio, {}).get(str(ano), linha.get("ibsMunicipal")),
         }
 
+        cbs_preenchida = False
         for item in resultado.operacao.get("itens") or []:
             nominais = item.setdefault("aliquotasNominais", {}) or {}
             item["aliquotasNominais"] = nominais
             preencheu = False
+            faltantes = [c for c, valor in padrao.items() if nominais.get(c) is None and valor is None]
+            if faltantes:
+                raise ErroAliquotas(
+                    f"Não há alíquota cadastrada para {ano}: {', '.join(faltantes)} (item {item.get('numero')}). "
+                    "Informe 'aliquotasNominais' no item."
+                )
             for chave, valor in padrao.items():
                 if nominais.get(chave) is None:
-                    nominais[chave] = float(valor)
+                    nominais[chave] = _decimal(valor)
                     preencheu = True
+                    cbs_preenchida = cbs_preenchida or chave == "cbs"
             if item.get("impostoSeletivo") and not nominais.get("impostoSeletivo"):
                 seletivo = self._seletivo_para(item.get("ncm"))
                 if seletivo:
-                    nominais["impostoSeletivo"] = {k: float(v) for k, v in seletivo.items() if k in ("adValorem", "adRem")}
+                    nominais["impostoSeletivo"] = {k: _decimal(v) for k, v in seletivo.items() if k in ("adValorem", "adRem")}
                     preencheu = True
             if preencheu:
                 resultado.itens_preenchidos.append(item.get("numero"))
 
         if resultado.itens_preenchidos:
             resultado.estimativa = bool(linha.get("estimativa"))
+            if resultado.estimativa and not aceitar_estimativas:
+                raise ErroAliquotas(
+                    f"As alíquotas cadastradas para {ano} são estimativas, não oficiais. "
+                    "Informe 'aliquotasNominais' ou aceite estimativas explicitamente (aceitar_estimativas=true)."
+                )
             itens = ", ".join(str(n) for n in resultado.itens_preenchidos)
             aviso = f"Alíquotas nominais de {ano} preenchidas pela tabela do gateway nos itens {itens}."
             if resultado.estimativa:
                 aviso += " Valores ESTIMADOS, não oficiais."
+            if linha.get("fundamento"):
+                aviso += f" Fundamento: {linha['fundamento']}."
             resultado.avisos.append(aviso)
+            if cbs_preenchida and ano in (2027, 2028):
+                resultado.avisos.append(
+                    "A CBS preenchida não vale para combustíveis do regime dos arts. 172 a 180 da LC 214/2025; "
+                    "nesses casos, informe 'aliquotasNominais'."
+                )
         return resultado
