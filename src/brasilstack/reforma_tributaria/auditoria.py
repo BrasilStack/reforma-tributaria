@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from . import decimais
 
 _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS calculos (
@@ -47,9 +48,9 @@ class Auditoria:
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     status_http,
                     len(operacao.get("itens") or []),
-                    json.dumps(operacao, ensure_ascii=False),
-                    json.dumps(resposta, ensure_ascii=False),
-                    json.dumps(avisos, ensure_ascii=False),
+                    decimais.escrever(operacao),
+                    decimais.escrever(resposta),
+                    decimais.escrever(avisos),
                 ),
             )
         return identificador
@@ -70,6 +71,6 @@ class Auditoria:
             return None
         registro = dict(linha)
         for campo in ("operacao", "resposta", "avisos"):
-            registro[campo] = json.loads(registro[campo])
+            registro[campo] = decimais.ler(registro[campo])
         registro.pop("empresa")
         return registro

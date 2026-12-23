@@ -1,4 +1,10 @@
+import json
+from decimal import Decimal
+
+import pytest
+
 from brasilstack.reforma_tributaria import ErroMotor, MotorTributario
+from brasilstack.reforma_tributaria.aliquotas import TabelaAliquotas
 
 from .conftest import operacao
 
@@ -30,16 +36,16 @@ def test_calculo_2027_preenche_aliquotas_e_audita(ambiente, calculadora_falsa):
     resposta = cliente.post("/v1/calculos", json=operacao(2027), headers=cabecalho(ambiente["chave_a"]))
     assert resposta.status_code == 200
     corpo = resposta.json()
-    assert corpo["aliquotas_estimadas"] is True
+    assert corpo["aliquotas_estimadas"] is False
     assert corpo["resultado"]["objetos"][0]["estadoItem"] == "CALCULO_SIMULADO"
     assert any("cálculo simulado" in a for a in corpo["avisos"])  # aviso repassado da calculadora oficial
 
     enviado = calculadora_falsa.recebidos[-1]
-    assert enviado["itens"][0]["aliquotasNominais"]["cbs"] == 8.8
+    assert enviado["itens"][0]["aliquotasNominais"]["cbs"] == 10.4
     assert enviado["id"] and enviado["versao"] == "1.0.0"
 
     historico = cliente.get(f"/v1/calculos/{corpo['id_calculo']}", headers=cabecalho(ambiente["chave_a"])).json()
-    assert historico["operacao"]["itens"][0]["aliquotasNominais"]["cbs"] == 8.8
+    assert historico["operacao"]["itens"][0]["aliquotasNominais"]["cbs"] == 10.4
 
 
 def test_bearer_tambem_autentica(ambiente):
@@ -87,3 +93,46 @@ def test_sdk(ambiente):
         assert erro.status == 401
     else:
         raise AssertionError("esperava ErroMotor")
+
+
+def test_ano_sem_aliquota_oficial_retorna_422_sem_calcular(ambiente, calculadora_falsa):
+    resposta = ambiente["cliente"].post("/v1/calculos", json=operacao(2028), headers=cabecalho(ambiente["chave_a"]))
+    assert resposta.status_code == 422
+    assert "2028" in resposta.json()["detail"]
+    assert calculadora_falsa.recebidos == []
+
+
+def test_estimativa_da_tabela_propria_so_com_parametro(ambiente):
+    cliente, chave = ambiente["cliente"], cabecalho(ambiente["chave_a"])
+    cliente.app.state.tabela = TabelaAliquotas(
+        {"anos": {"2029": {"cbs": "1", "ibsEstadual": "1", "ibsMunicipal": "1", "estimativa": True}}})
+    assert cliente.post("/v1/calculos", json=operacao(2029), headers=chave).status_code == 422
+    resposta = cliente.post("/v1/calculos?aceitar_estimativas=true", json=operacao(2029), headers=chave)
+    assert resposta.status_code == 200
+    assert resposta.json()["aliquotas_estimadas"] is True
+    motor = MotorTributario(ambiente["chave_a"], cliente=cliente)
+    assert motor.calcular(operacao(2029), aceitar_estimativas=True)["aliquotas_estimadas"] is True
+
+
+def test_decimais_exatos_ate_a_calculadora_e_no_historico(ambiente, calculadora_falsa):
+    exato = "12345678901234567.89"  # não cabe em float
+    corpo = json.dumps(operacao(2027)).replace("1200.0", exato)
+    cliente, chave = ambiente["cliente"], cabecalho(ambiente["chave_a"])
+    resposta = cliente.post("/v1/calculos", content=corpo, headers={**chave, "Content-Type": "application/json"})
+    assert resposta.status_code == 200
+    assert exato in calculadora_falsa.textos[-1]
+    assert '"cbs": 10.4' in calculadora_falsa.textos[-1]
+    historico = cliente.get(f"/v1/calculos/{resposta.json()['id_calculo']}", headers=chave)
+    assert exato in historico.text
+
+    op = operacao(2027)
+    op["itens"][0]["baseCalculo"] = Decimal(exato)
+    motor = MotorTributario(ambiente["chave_a"], cliente=cliente)
+    id_calculo = motor.calcular(op)["id_calculo"]
+    assert motor.calculo(id_calculo)["operacao"]["itens"][0]["baseCalculo"] == Decimal(exato)
+
+
+@pytest.mark.parametrize("corpo", ["{", "[]", '{"itens": [NaN]}', ""])
+def test_corpo_invalido_retorna_422(ambiente, corpo):
+    resposta = ambiente["cliente"].post("/v1/calculos", content=corpo, headers=cabecalho(ambiente["chave_a"]))
+    assert resposta.status_code == 422

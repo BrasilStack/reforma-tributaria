@@ -30,7 +30,7 @@ O que o gateway acrescenta à calculadora oficial:
 | | Calculadora oficial | Gateway |
 |---|---|---|
 | Autenticação | nenhuma | chave de API por empresa (hash SHA-256 em disco) |
-| Alíquotas a partir de 2027 | precisam vir na requisição | preenchidas pela tabela do gateway quando faltam, com aviso |
+| Alíquotas a partir de 2027 | precisam vir na requisição | preenchidas quando fixadas em norma; caso contrário, erro explícito |
 | Histórico | não guarda | cada cálculo fica registrado, isolado por empresa |
 | Cliente | REST | REST + SDK Python |
 
@@ -80,13 +80,29 @@ with MotorTributario(chave_api="mt_...", url="http://localhost:8000") as motor:
 
 ## Alíquotas
 
-A calculadora oficial só tem alíquotas de referência para 2026. De 2027 em diante elas
-precisam ser informadas, e o gateway completa o que faltar a partir de
-`src/brasilstack.reforma_tributaria/dados/aliquotas.json` (ou do arquivo em `BRASILSTACK_ARQUIVO_ALIQUOTAS`).
-**Os valores de CBS e de IBS a partir de 2029 são estimativas**: a resposta traz
-`aliquotas_estimadas: true` sempre que forem usados. A tabela aceita alíquota própria por
-UF (`ibsEstadual_por_uf`), por município (`ibsMunicipal_por_municipio`, código IBGE) e de
-Imposto Seletivo por prefixo de NCM (`seletivo_por_ncm`).
+A partir de 2027, a calculadora oficial precisa receber as alíquotas. O gateway completa o que
+faltar com `src/brasilstack/reforma_tributaria/dados/aliquotas.json` ou com o arquivo indicado em
+`BRASILSTACK_ARQUIVO_ALIQUOTAS`. A tabela embutida só traz valores fixados em norma:
+
+| Ano | CBS | IBS estadual | IBS municipal |
+|---|---|---|---|
+| 2027 | 10,4% | 0,05% | 0,05% |
+| 2028 | não fixada | 0,05% | 0,05% |
+| 2029 em diante | não fixada | não fixada | não fixada |
+
+A CBS de 2027 parte da referência de 10,5% (Resolução do Senado nº 61/2026) e desconta 0,1 ponto
+percentual (LC 214/2025, art. 347). Esse valor não vale para combustíveis dos arts. 172 a 180 nem
+aplica o redutor de compras públicas. As fontes estão na própria tabela, e a **revisão tributária
+humana ainda está pendente**.
+
+Sem alíquota para o ano, a API responde 422; informe `aliquotasNominais` no item. Um arquivo próprio
+pode marcar um ano com `"estimativa": true`: ele só é usado com `?aceitar_estimativas=true`
+(ou `calcular(..., aceitar_estimativas=True)` no SDK), e a resposta traz `aliquotas_estimadas: true`.
+
+A tabela aceita alíquota própria por UF (`ibsEstadual_por_uf`), por município
+(`ibsMunicipal_por_municipio`, código IBGE) e de Imposto Seletivo por prefixo de NCM
+(`seletivo_por_ncm`). Valores não inteiros são tratados como decimais exatos, sem `float`; no SDK,
+voltam como `Decimal`.
 
 ## Configuração
 

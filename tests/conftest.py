@@ -20,6 +20,7 @@ class CalculadoraFalsa:
 
     def __init__(self):
         self.recebidos: list[dict] = []
+        self.textos: list[str] = []
         self.fora_do_ar = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -29,6 +30,7 @@ class CalculadoraFalsa:
             return httpx.Response(200, json={"versaoApp": "teste", "versaoDb": "V0000"})
         corpo = json.loads(request.content or b"{}")
         self.recebidos.append(corpo)
+        self.textos.append(request.content.decode())
         objetos = [{"nObj": i["numero"], "estadoItem": "CALCULO_SIMULADO"} for i in corpo.get("itens", [])]
         return httpx.Response(200, json={"objetos": objetos, "total": {}},
                               headers={"x-warning-dados-simulados": "6"})

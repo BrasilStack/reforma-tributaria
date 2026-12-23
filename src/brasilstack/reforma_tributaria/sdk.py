@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+from . import decimais
+
 
 class ErroMotor(RuntimeError):
     def __init__(self, status: int, detalhe: Any):
@@ -45,19 +47,27 @@ class MotorTributario:
     def fechar(self) -> None:
         self._cliente.close()
 
-    def _pedir(self, metodo: str, caminho: str, **kwargs: Any) -> Any:
-        resposta = self._cliente.request(metodo, caminho, headers=self._cabecalhos, **kwargs)
+    def _pedir(self, metodo: str, caminho: str, json: Any = None, **kwargs: Any) -> Any:
+        cabecalhos = dict(self._cabecalhos)
+        if json is not None:
+            kwargs["content"] = decimais.escrever(json).encode()
+            cabecalhos["Content-Type"] = "application/json"
+        resposta = self._cliente.request(metodo, caminho, headers=cabecalhos, **kwargs)
         try:
-            corpo = resposta.json()
+            corpo = decimais.ler(resposta.content)
         except ValueError:
             corpo = resposta.text
         if resposta.status_code >= 400:
             raise ErroMotor(resposta.status_code, corpo.get("detail", corpo) if isinstance(corpo, dict) else corpo)
         return corpo
 
-    def calcular(self, operacao: dict[str, Any]) -> dict[str, Any]:
-        """Calcula CBS/IBS/IS. Erros de item vêm em ``resultado.objetos[].erros``, não como exceção."""
-        return self._pedir("POST", "/v1/calculos", json=operacao)
+    def calcular(self, operacao: dict[str, Any], aceitar_estimativas: bool = False) -> dict[str, Any]:
+        """Calcula CBS/IBS/IS. Erros de item vêm em ``resultado.objetos[].erros``, não como exceção.
+
+        Números não inteiros voltam como ``Decimal``.
+        """
+        params = {"aceitar_estimativas": "true"} if aceitar_estimativas else None
+        return self._pedir("POST", "/v1/calculos", json=operacao, params=params)
 
     def calculos(self, limite: int = 50) -> list[dict[str, Any]]:
         return self._pedir("GET", "/v1/calculos", params={"limite": limite})

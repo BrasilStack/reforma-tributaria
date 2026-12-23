@@ -1,15 +1,84 @@
 {
-  "aviso": "A calculadora oficial só tem alíquotas de referência para 2026. A partir de 2027 o gateway preenche 'aliquotasNominais' com esta tabela quando o item não as traz. Os valores marcados como estimativa NÃO são oficiais: substitua-os pelas alíquotas fixadas pelo Senado, estados e municípios.",
+  "aviso": "Somente alíquotas fixadas em norma. Ano ou tributo sem alíquota fixada fica ausente e gera erro: não preencher com estimativa. Revisão tributária humana pendente (ver verificationStatus das fontes).",
   "anos": {
-    "2027": {"cbs": "8.8", "ibsEstadual": "0.05", "ibsMunicipal": "0.05", "estimativa": true, "nota": "IBS 0,1% (0,05% UF + 0,05% município) fixado pela LC 214/2025; CBS estimada."},
-    "2028": {"cbs": "8.8", "ibsEstadual": "0.05", "ibsMunicipal": "0.05", "estimativa": true, "nota": "Igual a 2027."},
-    "2029": {"cbs": "8.8", "ibsEstadual": "1.42", "ibsMunicipal": "0.35", "estimativa": true, "nota": "IBS a 10% da alíquota cheia estimada (17,7%)."},
-    "2030": {"cbs": "8.8", "ibsEstadual": "2.84", "ibsMunicipal": "0.70", "estimativa": true, "nota": "IBS a 20%."},
-    "2031": {"cbs": "8.8", "ibsEstadual": "4.26", "ibsMunicipal": "1.05", "estimativa": true, "nota": "IBS a 30%."},
-    "2032": {"cbs": "8.8", "ibsEstadual": "5.68", "ibsMunicipal": "1.40", "estimativa": true, "nota": "IBS a 40%."},
-    "2033": {"cbs": "8.8", "ibsEstadual": "14.2", "ibsMunicipal": "3.5", "estimativa": true, "nota": "IBS pleno estimado; repartição UF/município ilustrativa."}
+    "2027": {
+      "cbs": "10.4",
+      "ibsEstadual": "0.05",
+      "ibsMunicipal": "0.05",
+      "estimativa": false,
+      "fundamento": "CBS: referência de 10,5% (Resolução do Senado nº 61/2026, art. 1º) menos 0,1 ponto percentual (LC 214/2025, art. 347); IBS: LC 214/2025, art. 344",
+      "fontes": [
+        "resolucao-senado-61-2026",
+        "lc-214-2025"
+      ]
+    },
+    "2028": {
+      "ibsEstadual": "0.05",
+      "ibsMunicipal": "0.05",
+      "estimativa": false,
+      "fundamento": "IBS: LC 214/2025, art. 344. CBS de 2028 ainda não fixada",
+      "fontes": [
+        "lc-214-2025"
+      ]
+    }
   },
   "ibsEstadual_por_uf": {},
   "ibsMunicipal_por_municipio": {},
-  "seletivo_por_ncm": {}
+  "seletivo_por_ncm": {},
+  "fontes": [
+    {
+      "id": "resolucao-senado-61-2026",
+      "url": "https://www2.camara.leg.br/legin/fed/ressen/2026/resolucao-61-10-dezembro-2026-800467-publicacaooriginal-182479-pl.html",
+      "jurisdiction": {
+        "country": "BR",
+        "level": "federal",
+        "subdivision": null
+      },
+      "sourceType": "legislation",
+      "title": "Resolução do Senado Federal nº 61, de 10 de dezembro de 2026",
+      "queriedAt": "2026-12-23T02:46:43Z",
+      "publishedAt": "2026-12-11",
+      "version": "Publicação original",
+      "effectivePeriod": {
+        "from": "2027-01-01",
+        "to": "2027-12-31",
+        "status": "known"
+      },
+      "artifactSha256": "857d79b3f1f015c03cdde8542953303396d3da683cb9bf87b1edd189eb9cf938",
+      "licenseStatus": "unreviewed",
+      "licenseEvidenceUrl": null,
+      "verificationStatus": "unverified",
+      "verifiedAt": null,
+      "reviewer": null,
+      "notes": "Art. 1º: alíquota de referência da CBS de 10,5% para 2027. Hash da página HTML da Câmara, que pode mudar sem alteração da norma. O art. 2º (redutor de compras públicas) não é aplicado por esta tabela.",
+      "synthetic": false
+    },
+    {
+      "id": "lc-214-2025",
+      "url": "https://www2.camara.leg.br/legin/fed/leicom/2025/leicomplementar-214-16-janeiro-2025-796905-publicacaooriginal-174141-pl.html",
+      "jurisdiction": {
+        "country": "BR",
+        "level": "federal",
+        "subdivision": null
+      },
+      "sourceType": "legislation",
+      "title": "Lei Complementar nº 214, de 16 de janeiro de 2025 (arts. 14, 344 e 347)",
+      "queriedAt": "2026-12-23T02:46:43Z",
+      "publishedAt": "2025-01-16",
+      "version": "Publicação original",
+      "effectivePeriod": {
+        "from": "2027-01-01",
+        "to": "2028-12-31",
+        "status": "known"
+      },
+      "artifactSha256": "efd06578a4789874fd277c3dbf68d424cd9b4baebc1a853735ec350b692ecd29",
+      "licenseStatus": "unreviewed",
+      "licenseEvidenceUrl": null,
+      "verificationStatus": "unverified",
+      "verifiedAt": null,
+      "reviewer": null,
+      "notes": "Vigência informada refere-se aos arts. 344 e 347. Art. 347 excetua os combustíveis dos arts. 172 a 180. Premissa: não há lei federal fixando alíquota própria da CBS (art. 14, § 3º). Texto original, não consolidado; a LC 227/2026 altera o parágrafo único do art. 344, sem mudar os percentuais do caput. Hash da página HTML da Câmara.",
+      "synthetic": false
+    }
+  ]
 }
