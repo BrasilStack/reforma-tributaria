@@ -9,6 +9,7 @@ alíquotas cadastradas para o próprio ano. Estimativas exigem opção explícit
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -54,6 +55,9 @@ def _decimal(valor: Any) -> Decimal:
 
 class TabelaAliquotas:
     def __init__(self, dados: dict[str, Any]):
+        # O resumo identifica o conteúdo mesmo se alguém editar a tabela sem trocar a versão.
+        resumo = hashlib.sha256(json.dumps(dados, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+        self.versao = f"{dados.get('versao', 'sem-versao')}+{resumo}"
         self._anos = {int(ano): valores for ano, valores in dados.get("anos", {}).items()}
         if not self._anos:
             raise ValueError("Tabela de alíquotas sem anos cadastrados.")

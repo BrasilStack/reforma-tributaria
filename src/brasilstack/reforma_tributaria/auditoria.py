@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS calculos (
     quantidade_itens INTEGER NOT NULL,
     operacao TEXT NOT NULL,
     resposta TEXT NOT NULL,
-    avisos TEXT NOT NULL
+    avisos TEXT NOT NULL,
+    versoes TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_calculos_empresa ON calculos (empresa, criado_em DESC);
 """
@@ -33,15 +34,28 @@ class Auditoria:
         self._conexao = sqlite3.connect(str(caminho), check_same_thread=False)
         self._conexao.row_factory = sqlite3.Row
         self._conexao.executescript(_ESQUEMA)
+        colunas = {linha["name"] for linha in self._conexao.execute("PRAGMA table_info(calculos)")}
+        if "versoes" not in colunas:  # banco criado antes do registro de versões
+            with self._conexao:
+                self._conexao.execute("ALTER TABLE calculos ADD COLUMN versoes TEXT NOT NULL DEFAULT '{}'")
 
     def fechar(self) -> None:
         self._conexao.close()
 
-    def registrar(self, empresa: str, operacao: dict, resposta: Any, status_http: int, avisos: list[str]) -> str:
+    def registrar(
+        self,
+        empresa: str,
+        operacao: dict,
+        resposta: Any,
+        status_http: int,
+        avisos: list[str],
+        versoes: dict[str, str | None],
+    ) -> str:
         identificador = str(uuid.uuid4())
         with self._conexao:
             self._conexao.execute(
-                "INSERT INTO calculos VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO calculos (id, empresa, criado_em, status_http, quantidade_itens, operacao, resposta, avisos, "
+                "versoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     identificador,
                     empresa,
@@ -51,6 +65,7 @@ class Auditoria:
                     decimais.escrever(operacao),
                     decimais.escrever(resposta),
                     decimais.escrever(avisos),
+                    decimais.escrever(versoes),
                 ),
             )
         return identificador
@@ -70,7 +85,7 @@ class Auditoria:
         if linha is None:
             return None
         registro = dict(linha)
-        for campo in ("operacao", "resposta", "avisos"):
+        for campo in ("operacao", "resposta", "avisos", "versoes"):
             registro[campo] = decimais.ler(registro[campo])
         registro.pop("empresa")
         return registro

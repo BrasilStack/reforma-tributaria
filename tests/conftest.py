@@ -33,7 +33,8 @@ class CalculadoraFalsa:
         self.textos.append(request.content.decode())
         objetos = [{"nObj": i["numero"], "estadoItem": "CALCULO_SIMULADO"} for i in corpo.get("itens", [])]
         return httpx.Response(200, json={"objetos": objetos, "total": {}},
-                              headers={"x-warning-dados-simulados": "6"})
+                              headers={"x-warning-dados-simulados": "6", "X-CALC-APP-VERSION": "teste",
+                                       "X-CALC-DB-VERSION": "V0000"})
 
 
 @pytest.fixture

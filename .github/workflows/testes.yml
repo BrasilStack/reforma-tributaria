@@ -1,0 +1,51 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unidade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[api,dev]"
+      - run: pytest -q -m "not regressao"
+
+  regressao-oficial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BRASILSTACK_TESTE_CALCULADORA_URL: http://127.0.0.1:18080/api/calculadora
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[api,dev]"
+      - name: Compilar a calculadora oficial no commit fixado
+        run: |
+          scripts/baixar-calculadora.sh
+          docker build -f deploy/calculadora-oficial/Containerfile -t calculadora-rtc:ci vendor/calculadora-rtc-regime-regular
+      - name: Subir a calculadora
+        run: |
+          docker run -d --name calculadora -p 127.0.0.1:18080:8080 calculadora-rtc:ci
+          for _ in $(seq 60); do
+            curl -sf -m 2 "$BRASILSTACK_TESTE_CALCULADORA_URL/dados-abertos/versao" && exit 0
+            sleep 2
+          done
+          docker logs calculadora
+          exit 1
+      - run: pytest -q -m regressao

@@ -58,7 +58,8 @@ curl -X POST http://localhost:8000/v1/calculos \
   }'
 ```
 
-Resposta: `id_calculo`, `aliquotas_estimadas`, `avisos` e `resultado` (resposta da calculadora oficial).
+Resposta: `id_calculo`, `aliquotas_estimadas`, `avisos`, `versoes` (gateway, calculadora, banco e tabela de
+alíquotas usados) e `resultado` (resposta da calculadora oficial). O histórico guarda as mesmas versões.
 Confira o `estadoItem` de cada item em `resultado.objetos`: `CALCULADO`, `CALCULO_SIMULADO`,
 `INCONSISTENCIA_ENTRADA`, `NAO_IMPLEMENTADO` ou `FALHA_TECNICA`. Um item com erro não derruba os demais.
 
@@ -121,8 +122,20 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[api,dev]"
 .venv/bin/pytest
 ```
 
-Os testes usam uma calculadora simulada. Para atualizar a calculadora oficial, troque o
-commit em `deploy/calculadora-oficial/VERSAO` e rode `scripts/baixar-calculadora.sh`.
+Sem configuração, os testes usam uma calculadora simulada. Para comparar com a calculadora oficial real:
+
+```bash
+scripts/baixar-calculadora.sh
+podman build -f deploy/calculadora-oficial/Containerfile -t localhost/calculadora-rtc:local vendor/calculadora-rtc-regime-regular
+podman run -d --rm --name calculadora-teste -p 127.0.0.1:18080:8080 localhost/calculadora-rtc:local
+BRASILSTACK_TESTE_CALCULADORA_URL=http://127.0.0.1:18080/api/calculadora .venv/bin/pytest -m regressao
+```
+
+A CI roda as duas suítes em cada PR. **Não publique versão com a regressão oficial falhando.**
+
+Para atualizar a calculadora: leia o `CHANGELOG.md` dela, troque o commit em
+`deploy/calculadora-oficial/VERSAO`, ajuste as versões esperadas em `tests/test_regressao_oficial.py`
+e rode a regressão. Se um valor mudar, confirme a causa na regra antes de alterar o esperado.
 
 ## Próximas etapas
 
@@ -131,7 +144,7 @@ commit em `deploy/calculadora-oficial/VERSAO` e rode `scripts/baixar-calculadora
 3. Comparativo da carga atual (PIS/Cofins/ICMS/ISS) com a nova, ano a ano até 2033.
 4. Simples Nacional (calculadora oficial `calculadora-rtc-simples-nacional`).
 5. Portal web.
-6. Cotas por empresa e testes de regressão contra a calculadora oficial.
+6. Cotas por empresa.
 
 ## Licença
 
